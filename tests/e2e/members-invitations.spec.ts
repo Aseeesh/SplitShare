@@ -393,3 +393,45 @@ test.describe("§23 emails are unique case-insensitively", () => {
     ).rejects.toThrow(/duplicate key|users_email_lower_key/);
   });
 });
+
+test.describe("§23 invitations: signing in from the invite link", () => {
+  test("a signed-out invitee is offered the full sign-in page and returns to the invitation", async ({
+    page,
+  }) => {
+    const g = await createGroup({ Ann: "ADMIN" });
+    const token = await seedInvitation(g, { email: `back.${Date.now()}@example.test` });
+
+    await page.goto(`/invite/${token}`);
+    const link = page.getByRole("link", { name: "Sign in to accept" });
+    await expect(link).toBeVisible();
+    await link.click();
+
+    await page.waitForURL(/\/signin\?callbackUrl=/);
+    expect(new URL(page.url()).searchParams.get("callbackUrl")).toBe(`/invite/${token}`);
+    // Every method, not just Google: the invitee may have a password or passkey.
+    await expect(
+      page.getByRole("button", { name: /Continue with Google/ }),
+    ).toBeVisible();
+    await expect(page.locator('input[name="callbackUrl"]').first()).toHaveValue(
+      `/invite/${token}`,
+    );
+    await expect(page.locator('input[type="password"]')).toBeVisible();
+  });
+
+  test("an already signed-in visitor on /signin is sent on to the callback, never off-site", async ({
+    page,
+  }) => {
+    const g = await createGroup({ Ann: "ADMIN" });
+    const token = await seedInvitation(g, { email: `on.${Date.now()}@example.test` });
+    await newcomer(page, "Zed");
+
+    await page.goto(`/signin?callbackUrl=${encodeURIComponent(`/invite/${token}`)}`);
+    await page.waitForURL(`**/invite/${token}`);
+
+    await page.goto(
+      `/signin?callbackUrl=${encodeURIComponent("https://evil.example/x")}`,
+    );
+    await page.waitForURL((url) => url.pathname === "/");
+    expect(new URL(page.url()).hostname).toBe("localhost");
+  });
+});
