@@ -5,6 +5,7 @@ import { PasswordSignIn } from "@/components/auth/password-sign-in";
 import { PasskeySignIn } from "@/components/auth/passkey-sign-in";
 import { GoogleIcon } from "@/components/auth/google-icon";
 import { getOptionalUser } from "@/lib/auth/guards";
+import { safeRedirectPath } from "@/lib/auth/safe-redirect";
 
 export const metadata: Metadata = {
   title: "Sign in · SplitHome",
@@ -38,14 +39,14 @@ function errorMessage(error: string | string[] | undefined): string | null {
 }
 
 export default async function SignInPage({ searchParams }: PageProps<"/signin">) {
-  // Already signed in: nothing to do here.
+  const { error, callbackUrl } = await searchParams;
+  // Already signed in: carry on to where they were headed (e.g. an invitation).
   if (await getOptionalUser()) {
-    redirect("/");
+    redirect(safeRedirectPath(Array.isArray(callbackUrl) ? callbackUrl[0] : callbackUrl));
   }
 
-  const { error, callbackUrl } = await searchParams;
   const message = errorMessage(error);
-  const redirectTo = typeof callbackUrl === "string" ? callbackUrl : "/";
+  const redirectTo = safeRedirectPath(callbackUrl);
 
   return (
     <main className="flex min-h-full flex-1 items-center justify-center p-6">
