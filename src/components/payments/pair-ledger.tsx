@@ -181,6 +181,34 @@ export function PairLedger({
                 </Button>
               ) : null}
             </div>
+
+            <details className="text-xs">
+              <summary className="text-brand-strong cursor-pointer py-2 font-medium">
+                History
+              </summary>
+              <ul className="space-y-2">
+                {position.statement.map((item, i) => (
+                  <li key={i} className="flex justify-between gap-3">
+                    <span className="min-w-0 truncate">
+                      {item.date.toLocaleDateString("en-NZ", {
+                        day: "numeric",
+                        month: "short",
+                        timeZone: "UTC",
+                      })}{" "}
+                      · {item.label} ·{" "}
+                      <span className="font-mono">
+                        {formatMoney(Math.abs(item.deltaCents), currency)}
+                      </span>
+                    </span>
+                    <span className="shrink-0 font-mono text-slate-500">
+                      {item.balanceCents === 0
+                        ? "even"
+                        : `${item.balanceCents > 0 ? "owes you" : "you owe"} ${formatMoney(Math.abs(item.balanceCents), currency)}`}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </details>
           </motion.li>
         ))}
       </ul>

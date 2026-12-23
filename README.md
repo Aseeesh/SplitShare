@@ -62,7 +62,7 @@ Auth.js v5 · Zod 4 · Vitest · Playwright
 | App | Vercel, functions pinned to Singapore (`sin1`) |
 | Database | Postgres 16 in Docker on a VPS in Jakarta, TLS with a pinned certificate (`DATABASE_CA_CERT`) |
 | Deploys | GitHub Actions: gates → migrate → deploy → wait for `/api/health` → smoke |
-| Scheduled jobs | GitHub Actions (hourly purge + reminders) through the Python ops CLI |
+| Scheduled jobs | GitHub Actions (hourly reminders + purge) through the Python ops CLI |
 
 Host and database are swappable by configuration; keep the function region next to
 the database, since query round-trips dominate page load time.

@@ -170,3 +170,55 @@ export function pairPositions(matrix: DebtMatrix, viewerId: string): PairPositio
     })
     .filter((p) => p.youOweCents > 0 || p.theyOweCents > 0);
 }
+
+export interface StatementItem {
+  kind: "expense" | "payment";
+  label: string;
+  date: Date;
+  /** Positive: they owe the viewer more. Negative: the viewer owes them more. */
+  deltaCents: number;
+  /** The running position after this item, same sign convention. */
+  balanceCents: number;
+}
+
+/**
+ * The history behind one pairwise position: every expense and payment that
+ * moved it, oldest first, with the running "tab". The last balance always
+ * equals `pairPositions(...).netCents` for the same inputs.
+ */
+export function pairStatement(
+  viewerId: string,
+  otherId: string,
+  expenses: ReadonlyArray<LedgerExpense & { label: string; date: Date }>,
+  payments: ReadonlyArray<LedgerPayment & { label: string; date: Date }>,
+): StatementItem[] {
+  const moves: Array<Omit<StatementItem, "balanceCents">> = [];
+  for (const expense of expenses) {
+    const debts = expenseDebts([expense]);
+    const deltaCents =
+      (debts.get(otherId)?.get(viewerId) ?? 0) - (debts.get(viewerId)?.get(otherId) ?? 0);
+    if (deltaCents !== 0) {
+      moves.push({
+        kind: "expense",
+        label: expense.label,
+        date: expense.date,
+        deltaCents,
+      });
+    }
+  }
+  for (const p of payments) {
+    const sent = p.fromUserId === viewerId && p.toUserId === otherId;
+    const received = p.fromUserId === otherId && p.toUserId === viewerId;
+    if (sent || received) {
+      const deltaCents = sent ? p.cents : -p.cents;
+      moves.push({ kind: "payment", label: p.label, date: p.date, deltaCents });
+    }
+  }
+  let balanceCents = 0;
+  return moves
+    .sort((a, b) => a.date.getTime() - b.date.getTime())
+    .map((move) => {
+      balanceCents += move.deltaCents;
+      return { ...move, balanceCents };
+    });
+}

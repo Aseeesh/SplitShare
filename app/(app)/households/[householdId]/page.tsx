@@ -68,7 +68,7 @@ export default async function HouseholdPage({
       />
       <main className="mx-auto w-full max-w-2xl flex-1 space-y-4 p-4 pb-24">
         <BalanceSummary
-          members={household.members}
+          members={[...household.members, ...household.formerMembers]}
           currency={household.currency}
           viewerUserId={viewer.id}
         />
@@ -78,7 +78,7 @@ export default async function HouseholdPage({
         ) : null}
 
         <SettleUpPlan
-          members={household.members}
+          members={[...household.members, ...household.formerMembers]}
           currency={household.currency}
           viewerUserId={viewer.id}
         />

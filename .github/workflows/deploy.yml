@@ -68,7 +68,14 @@ jobs:
           echo "DIRECT_URL=${DIRECT_URL}?sslmode=verify-full&sslrootcert=$RUNNER_TEMP/pg-ca.crt" >> "$GITHUB_ENV"
 
       - name: Apply database migrations
-        run: pnpm prisma:deploy
+        # The runner's connection to a self-hosted database can time out, and
+        # applying migrations twice is harmless, so try a few times.
+        run: |
+          for attempt in 1 2 3; do
+            pnpm prisma:deploy && exit 0
+            sleep $((attempt * 20))
+          done
+          exit 1
 
       - name: Deploy (${{ env.DEPLOY_TARGET }})
         id: deploy

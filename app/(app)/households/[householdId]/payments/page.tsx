@@ -14,7 +14,6 @@ import { requirePageUser } from "@/lib/auth/guards";
 import { getHousehold } from "@/lib/households/queries";
 import { getPairLedger } from "@/lib/ledger/queries";
 import { listPayments, listPaymentsAwaitingYou } from "@/lib/payments/queries";
-import { minimizeTransfers } from "@/lib/settlements/minimize";
 
 export const metadata: Metadata = { title: "Payments" };
 
@@ -36,26 +35,27 @@ export default async function PaymentsPage({
 
   const [awaiting, recent, ledger] = await Promise.all([
     listPaymentsAwaitingYou(householdId),
-    listPayments(householdId, 25),
+    listPayments(householdId, 100),
     getPairLedger(householdId),
   ]);
 
-  // What the viewer owes each person, from the settle-up plan, so the record
-  // form can prefill the amount that actually clears the debt.
-  const positions = household.members.map((member) => ({
-    userId: member.userId,
-    netCents: member.settledNetCents,
-  }));
-  let owedByYou = new Map<string, number>();
-  try {
-    owedByYou = new Map(
-      minimizeTransfers(positions)
-        .filter((transfer) => transfer.fromUserId === viewer.id)
-        .map((transfer) => [transfer.toUserId, transfer.amountCents]),
-    );
-  } catch {
-    // The dashboard already reports balances that do not sum to zero.
+  // What the record form offers to pay: the same per-person figure as the
+  // ledger above it, less anything already sent and awaiting confirmation, so
+  // the two never disagree and nothing is paid twice.
+  const pendingTo = new Map<string, number>();
+  for (const payment of recent) {
+    if (
+      payment.fromUserId === viewer.id &&
+      payment.status === "PENDING_CONFIRMATION" &&
+      payment.method !== "OFFSET"
+    ) {
+      pendingTo.set(
+        payment.toUserId,
+        (pendingTo.get(payment.toUserId) ?? 0) + payment.amountCents,
+      );
+    }
   }
+  const positionWith = new Map(ledger.positions.map((p) => [p.otherUserId, p]));
 
   const canPay = household.capabilities.includes("RECORD_OWN_PAYMENT");
 
@@ -85,11 +85,26 @@ export default async function PaymentsPage({
             currency={household.currency}
             members={household.members
               .filter((member) => member.userId !== viewer.id)
-              .map((member) => ({
-                userId: member.userId,
-                name: member.name ?? member.email,
-                youOweCents: owedByYou.get(member.userId) ?? 0,
-              }))}
+              .map((member) => {
+                const position = positionWith.get(member.userId);
+                const pending = pendingTo.get(member.userId) ?? 0;
+                const due = Math.max(-(position?.netCents ?? 0) - pending, 0);
+                const latest = position?.statement.findLast(
+                  (item) => item.kind === "expense" && item.deltaCents < 0,
+                );
+                return {
+                  userId: member.userId,
+                  name: member.name ?? member.email,
+                  youOweCents: due,
+                  pendingCents: pending,
+                  latestBill: latest
+                    ? {
+                        label: latest.label,
+                        cents: Math.min(-latest.deltaCents, due),
+                      }
+                    : null,
+                };
+              })}
           />
         ) : null}
 
@@ -104,7 +119,7 @@ export default async function PaymentsPage({
             />
           ) : (
             <ul className="divide-y divide-slate-200 dark:divide-slate-800">
-              {recent.map((payment) => (
+              {recent.slice(0, 25).map((payment) => (
                 <li key={payment.id} className="flex items-center gap-3 px-4 py-3">
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-sm">

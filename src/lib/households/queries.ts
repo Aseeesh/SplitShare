@@ -49,6 +49,8 @@ export interface MemberBalance {
   expenseNetCents: number;
   /** §12 net adjusted by confirmed payments — what the dashboard shows. */
   settledNetCents: number;
+  /** Removed or left, but money is still outstanding. */
+  left?: boolean;
 }
 
 /** Shape of a `household_net_positions` row. */
@@ -106,14 +108,18 @@ export const listHouseholds = cache(async (): Promise<HouseholdSummary[]> => {
 });
 
 /** Every member's balance in a household, for the dashboard and settle-up. */
-export async function getMemberBalances(householdId: string): Promise<MemberBalance[]> {
+export async function getMemberBalances(
+  householdId: string,
+  { includeFormer = false } = {},
+): Promise<MemberBalance[]> {
   await requireHouseholdMember(householdId);
 
   const [members, rows] = await Promise.all([
     prisma.householdMember.findMany({
-      where: { householdId, removedAt: null },
+      where: { householdId },
       select: {
         role: true,
+        removedAt: true,
         user: { select: { id: true, name: true, email: true, image: true } },
       },
     }),
@@ -126,7 +132,14 @@ export async function getMemberBalances(householdId: string): Promise<MemberBala
 
   const byUser = new Map(rows.map((row) => [row.user_id, row]));
 
+  // Someone who left with money outstanding stays in the figures, or the
+  // balances would stop summing to zero (§12).
   return members
+    .filter(
+      (member) =>
+        member.removedAt === null ||
+        (includeFormer && (byUser.get(member.user.id)?.settled_net_cents ?? 0n) !== 0n),
+    )
     .map((member) => {
       const row = byUser.get(member.user.id);
       return {
@@ -135,6 +148,7 @@ export async function getMemberBalances(householdId: string): Promise<MemberBala
         email: member.user.email,
         image: member.user.image,
         role: member.role,
+        ...(member.removedAt ? { left: true } : {}),
         totalPaidCents: row ? fromDbCents(row.total_paid_cents) : 0,
         totalOwedCents: row ? fromDbCents(row.total_owed_cents) : 0,
         expenseNetCents: row ? fromDbCents(row.expense_net_cents) : 0,
@@ -163,6 +177,8 @@ export interface HouseholdDetail {
   /** The caller can see this household only because they are a super user. */
   viaSuperUser: boolean;
   members: MemberBalance[];
+  /** People who left while money was still outstanding. */
+  formerMembers: MemberBalance[];
 }
 
 export async function getHousehold(householdId: string): Promise<HouseholdDetail> {
@@ -180,7 +196,7 @@ export async function getHousehold(householdId: string): Promise<HouseholdDetail
         requireAcceptance: true,
       },
     }),
-    getMemberBalances(householdId),
+    getMemberBalances(householdId, { includeFormer: true }),
     loadPermissionOverrides(),
   ]);
 
@@ -197,7 +213,8 @@ export async function getHousehold(householdId: string): Promise<HouseholdDetail
     yourRole: membership.role,
     capabilities,
     viaSuperUser: membership.viaSuperUser,
-    members,
+    members: members.filter((member) => !member.left),
+    formerMembers: members.filter((member) => member.left),
   };
 }
 

@@ -50,6 +50,7 @@ export function BalanceSummary({
               >
                 <span className="truncate text-slate-600 dark:text-slate-400">
                   {member.name ?? member.email}
+                  {member.left ? " (left)" : ""}
                 </span>
                 <Balance cents={member.settledNetCents} currency={currency} />
               </li>

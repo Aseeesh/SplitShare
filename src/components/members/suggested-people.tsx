@@ -62,7 +62,8 @@ export function SuggestedPeople({
                   {person.name ?? person.email}
                 </p>
                 <p className="truncate text-xs text-slate-500 dark:text-slate-400">
-                  Also in {person.sharedHouseholds.join(", ")}
+                  {person.userId.startsWith("invite:") ? "Invited to" : "Also in"}{" "}
+                  {person.sharedHouseholds.join(", ")}
                 </p>
               </div>
               <Button

@@ -289,7 +289,7 @@ async function knownPeople(
     return [];
   }
 
-  const [candidates, current] = await Promise.all([
+  const [candidates, current, invited] = await Promise.all([
     prisma.householdMember.findMany({
       where: {
         householdId: { in: mine.map((m) => m.householdId) },
@@ -306,8 +306,18 @@ async function knownPeople(
       ? Promise.resolve([])
       : prisma.householdMember.findMany({
           where: { householdId: excludeHouseholdId, removedAt: null },
-          select: { userId: true },
+          select: { userId: true, user: { select: { email: true } } },
         }),
+    // People you invited who have not joined yet: you typed their address, and
+    // only your own current groups are searched.
+    prisma.invitation.findMany({
+      where: {
+        invitedByUserId: userId,
+        status: "PENDING",
+        householdId: { in: mine.map((m) => m.householdId) },
+      },
+      select: { email: true, householdId: true, household: { select: { name: true } } },
+    }),
   ]);
 
   const excluded = new Set(current.map((m) => m.userId));
@@ -326,6 +336,31 @@ async function knownPeople(
       entry.sharedHouseholds.push(row.household.name);
     }
     byUser.set(row.user.id, entry);
+  }
+
+  const taken = new Set([
+    ...current.map((m) => m.user.email.toLowerCase()),
+    ...invited
+      .filter((i) => i.householdId === excludeHouseholdId)
+      .map((i) => i.email.toLowerCase()),
+    ...candidates.map((c) => c.user.email.toLowerCase()),
+  ]);
+  for (const invitation of invited) {
+    const email = invitation.email.toLowerCase();
+    if (taken.has(email)) {
+      continue;
+    }
+    const key = `invite:${email}`;
+    const entry = byUser.get(key) ?? {
+      userId: key,
+      name: null,
+      email,
+      sharedHouseholds: [],
+    };
+    if (!entry.sharedHouseholds.includes(invitation.household.name)) {
+      entry.sharedHouseholds.push(invitation.household.name);
+    }
+    byUser.set(key, entry);
   }
 
   return [...byUser.values()]

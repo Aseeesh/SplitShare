@@ -134,4 +134,28 @@ describeDb("known people autocomplete", () => {
     // But a member can still see the people they already sit alongside.
     expect(names(await listKnownPeople())).toEqual(["Ann"]);
   });
+
+  it("suggests people you invited who have not joined yet", async () => {
+    const ann = await createUser("Ann");
+    const flat = await makeGroup(ann, "Flat", []);
+    const trip = await makeGroup(ann, "Trip", []);
+    await db!.prisma.invitation.create({
+      data: {
+        householdId: flat,
+        email: "zed@example.test",
+        role: "MEMBER",
+        tokenHash: "hash-zed",
+        invitedByUserId: ann.id,
+        expiresAt: new Date(Date.now() + 86_400_000),
+      },
+    });
+
+    actAs(ann);
+    expect((await listKnownPeople()).map((p) => p.email)).toEqual(["zed@example.test"]);
+    expect((await listSuggestedPeople(trip)).map((p) => p.email)).toEqual([
+      "zed@example.test",
+    ]);
+    // Already invited here, so not offered again.
+    expect(await listSuggestedPeople(flat)).toEqual([]);
+  });
 });

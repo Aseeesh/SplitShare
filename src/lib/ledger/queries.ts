@@ -4,8 +4,14 @@ import { requireHouseholdMember } from "@/lib/auth/guards";
 import { prisma } from "@/lib/db/client";
 import { fromDbCents } from "@/lib/money";
 
-import { loadDebtMatrix } from "./load";
-import { pairPositions, type PairPosition } from "./pairwise";
+import { loadLedgerInputs } from "./load";
+import {
+  outstandingDebts,
+  pairPositions,
+  pairStatement,
+  type PairPosition,
+  type StatementItem,
+} from "./pairwise";
 
 export interface NamedPairPosition extends PairPosition {
   name: string;
@@ -13,6 +19,8 @@ export interface NamedPairPosition extends PairPosition {
   pendingOffsetReference: string | null;
   /** You proposed it, so only they can confirm. */
   pendingOffsetIsYours: boolean;
+  /** What makes up the figure, oldest first. */
+  statement: StatementItem[];
 }
 
 export interface OffsetProposal {
@@ -46,8 +54,8 @@ export async function getPairLedger(householdId: string): Promise<PairLedger> {
   const membership = await requireHouseholdMember(householdId);
   const viewerId = membership.userId;
 
-  const [matrix, pending] = await Promise.all([
-    loadDebtMatrix(householdId),
+  const [inputs, pending] = await Promise.all([
+    loadLedgerInputs(householdId),
     prisma.payment.findMany({
       where: {
         householdId,
@@ -69,6 +77,7 @@ export async function getPairLedger(householdId: string): Promise<PairLedger> {
     }),
   ]);
 
+  const matrix = outstandingDebts(inputs.expenses, inputs.payments);
   const positions = pairPositions(matrix, viewerId);
   const ids = positions.map((p) => p.otherUserId);
   const users = await prisma.user.findMany({
@@ -107,6 +116,12 @@ export async function getPairLedger(householdId: string): Promise<PairLedger> {
         name: nameOf.get(position.otherUserId) ?? "Member",
         pendingOffsetReference: waiting?.reference ?? null,
         pendingOffsetIsYours: waiting?.mine ?? false,
+        statement: pairStatement(
+          viewerId,
+          position.otherUserId,
+          inputs.expenses,
+          inputs.payments,
+        ),
       };
     }),
     proposalsForYou: [...proposals.values()],

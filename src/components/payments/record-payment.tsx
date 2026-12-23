@@ -13,6 +13,10 @@ export interface PayableMember {
   name: string;
   /** Positive when you owe them. Used to prefill the amount. */
   youOweCents: number;
+  /** Already sent to them and not yet confirmed. */
+  pendingCents: number;
+  /** The newest expense you owe them for, capped at what is still due. */
+  latestBill: { label: string; cents: number } | null;
 }
 
 /**
@@ -44,13 +48,14 @@ export function RecordPayment({
   const [isPending, startTransition] = useTransition();
 
   const amountCents = parseMoneyInput(amountText, currency);
+  const selected = members.find((member) => member.userId === toUserId);
 
   function pick(userId: string) {
     setToUserId(userId);
     const member = members.find((candidate) => candidate.userId === userId);
-    if (member && member.youOweCents > 0) {
-      setAmountText(toMoneyInput(member.youOweCents, currency));
-    }
+    setAmountText(
+      member && member.youOweCents > 0 ? toMoneyInput(member.youOweCents, currency) : "",
+    );
   }
 
   if (members.length === 0) {
@@ -121,6 +126,46 @@ export function RecordPayment({
           </select>
         </div>
       </div>
+
+      {selected && selected.pendingCents > 0 ? (
+        <p className="text-xs text-amber-700 dark:text-amber-400">
+          {formatMoney(selected.pendingCents, currency)} is waiting for them to confirm.
+        </p>
+      ) : null}
+
+      {selected && selected.youOweCents > 0 ? (
+        <div className="space-y-2">
+          <div className="flex flex-wrap gap-2">
+            <Button
+              type="button"
+              variant="secondary"
+              className="text-xs"
+              onClick={() => setAmountText(toMoneyInput(selected.youOweCents, currency))}
+            >
+              All due {formatMoney(selected.youOweCents, currency)}
+            </Button>
+            {selected.latestBill &&
+            selected.latestBill.cents > 0 &&
+            selected.latestBill.cents < selected.youOweCents ? (
+              <Button
+                type="button"
+                variant="secondary"
+                className="text-xs"
+                onClick={() =>
+                  setAmountText(toMoneyInput(selected.latestBill!.cents, currency))
+                }
+              >
+                Latest: {selected.latestBill.label}{" "}
+                {formatMoney(selected.latestBill.cents, currency)}
+              </Button>
+            ) : null}
+          </div>
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            Pay any part of it, or leave it on your tab: whatever you do not pay stays due
+            and adds up.
+          </p>
+        </div>
+      ) : null}
 
       <div>
         <label

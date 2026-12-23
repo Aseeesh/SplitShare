@@ -268,7 +268,7 @@ is set; otherwise every function is a no-op that logs. Functions: `sendInvitatio
 `app/api/cron/reminders/route.ts` (reminders, recurring expenses, 30-day purge). It must
 verify `Authorization: Bearer $CRON_SECRET` (`src/lib/cron/auth.ts`) and return 401
 otherwise. **It is scheduled by `.github/workflows/maintenance.yml` (hourly, Python
-`cli.py purge` + `cli.py run-cron`), not by Vercel cron** — see §26. `CRON_SECRET` must be
+`cli.py run-cron`; the runner never connects to the database), not by Vercel cron** — see §26. `CRON_SECRET` must be
 the *same value* in GitHub secrets and the host's env; a mismatch shows up as a 401 in
 the Maintenance run.
 
